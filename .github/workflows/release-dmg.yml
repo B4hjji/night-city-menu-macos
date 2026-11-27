@@ -1,0 +1,79 @@
+name: Build macOS DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-dmg:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install XZ
+        run: brew install xz
+
+      - name: Download official Frida Gadget (Apple Silicon)
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset_url="$(curl -fsSL https://api.github.com/repos/frida/frida/releases/latest \
+            | jq -r '[.assets[] | select(.name | test("^frida-gadget-[0-9.]+-macos-universal\\.dylib\\.xz$"))][0].browser_download_url // empty')"
+          if [[ -z "$asset_url" ]]; then
+            echo "Could not find the macOS universal Frida Gadget in the latest official Frida release." >&2
+            exit 1
+          fi
+          mkdir -p deps
+          curl -fL "$asset_url" -o /tmp/frida-gadget.dylib.xz
+          xz -dc /tmp/frida-gadget.dylib.xz > deps/FridaGadget.dylib
+          file deps/FridaGadget.dylib
+          file deps/FridaGadget.dylib | grep -q arm64
+
+      - name: Build application
+        env:
+          NCC_REPOSITORY_URL: https://github.com/B4hjji/night-city-menu-macos
+        run: bash ./launcher/build-app.sh
+
+      - name: Package DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/Night City Menu 2.3.3.app"
+          STAGE="build/dmg-stage"
+          DMG="dist/Night-City-Menu-2.3.3-macOS.dmg"
+          test -d "$APP"
+          mkdir -p "$STAGE" dist
+          ditto "$APP" "$STAGE/Night City Menu 2.3.3.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "Night City Menu 2.3.3" \
+            -srcfolder "$STAGE" -format UDZO -ov "$DMG"
+          test -s "$DMG"
+          shasum -a 256 "$DMG" > "$DMG.sha256"
+          ls -lh "$DMG" "$DMG.sha256"
+
+      - name: Upload downloadable build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Night-City-Menu-macOS-DMG
+          path: |
+            dist/Night-City-Menu-2.3.3-macOS.dmg
+            dist/Night-City-Menu-2.3.3-macOS.dmg.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish DMG to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Night-City-Menu-2.3.3-macOS.dmg
+            dist/Night-City-Menu-2.3.3-macOS.dmg.sha256
+          body_path: release-notes.md
+          fail_on_unmatched_files: true
