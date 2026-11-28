@@ -2,6 +2,8 @@ name: Build macOS DMG
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
@@ -69,9 +71,12 @@ jobs:
           retention-days: 30
 
       - name: Publish DMG to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'night-city-menu-latest' }}
+          target_commitish: main
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'Latest macOS build' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
           files: |
             dist/Night-City-Menu-2.3.3-macOS.dmg
             dist/Night-City-Menu-2.3.3-macOS.dmg.sha256
