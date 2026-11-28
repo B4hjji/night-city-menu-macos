@@ -22,22 +22,30 @@ jobs:
       - name: Install XZ
         run: brew install xz
 
-      - name: Download official Frida Gadget (Apple Silicon)
+      - name: Download Frida Gadget (Apple Silicon)
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p deps
           asset_api_url="$(curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: NightCityMenuBuild' https://api.github.com/repos/frida/frida/releases/latest \
             | jq -r '[.assets[] | select(.name | test("^frida-gadget-[0-9.]+-macos-universal\\.dylib\\.xz$"))][0].url // empty')"
-          if [[ -z "$asset_api_url" ]]; then
-            echo "Could not find the macOS universal Frida Gadget in the latest official Frida release." >&2
-            exit 1
+
+          # GitHub release-asset downloads currently return HTTP 403 on some hosted runners.
+          # Fall back to the independently hosted SourceForge mirror at a pinned version.
+          if [[ -n "$asset_api_url" ]] && curl --fail --location --retry 2 \
+              -H 'Accept: application/octet-stream' \
+              -H 'X-GitHub-Api-Version: 2022-11-28' \
+              -H 'User-Agent: NightCityMenuBuild' \
+              "$asset_api_url" -o /tmp/frida-gadget.dylib.xz; then
+            echo "Downloaded Frida Gadget from the official GitHub release API."
+          else
+            echo "GitHub asset download failed; using the pinned SourceForge mirror."
+            curl --fail --location --retry 3 \
+              "https://sourceforge.net/projects/frida.mirror/files/17.18.0/frida-gadget-17.18.0-macos-universal.dylib.xz/download" \
+              -o /tmp/frida-gadget.dylib.xz
+            echo "c23ce2346ac4120d27dba7123a614bc1ce42d028b304627e188d466bf7b9e83  /tmp/frida-gadget.dylib.xz" | shasum -a 256 -c -
           fi
-          mkdir -p deps
-          curl --fail --location --retry 3 --retry-all-errors \
-            -H 'Accept: application/octet-stream' \
-            -H 'X-GitHub-Api-Version: 2022-11-28' \
-            -H 'User-Agent: NightCityMenuBuild' \
-            "$asset_api_url" -o /tmp/frida-gadget.dylib.xz
+
           xz -dc /tmp/frida-gadget.dylib.xz > deps/FridaGadget.dylib
           file deps/FridaGadget.dylib
           file deps/FridaGadget.dylib | grep -q arm64
