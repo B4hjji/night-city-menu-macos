@@ -26,14 +26,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          asset_url="$(curl -fsSL https://api.github.com/repos/frida/frida/releases/latest \
-            | jq -r '[.assets[] | select(.name | test("^frida-gadget-[0-9.]+-macos-universal\\.dylib\\.xz$"))][0].browser_download_url // empty')"
-          if [[ -z "$asset_url" ]]; then
+          asset_api_url="$(curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: NightCityMenuBuild' https://api.github.com/repos/frida/frida/releases/latest \
+            | jq -r '[.assets[] | select(.name | test("^frida-gadget-[0-9.]+-macos-universal\\.dylib\\.xz$"))][0].url // empty')"
+          if [[ -z "$asset_api_url" ]]; then
             echo "Could not find the macOS universal Frida Gadget in the latest official Frida release." >&2
             exit 1
           fi
           mkdir -p deps
-          curl -fL "$asset_url" -o /tmp/frida-gadget.dylib.xz
+          curl --fail --location --retry 3 --retry-all-errors \
+            -H 'Accept: application/octet-stream' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            -H 'User-Agent: NightCityMenuBuild' \
+            "$asset_api_url" -o /tmp/frida-gadget.dylib.xz
           xz -dc /tmp/frida-gadget.dylib.xz > deps/FridaGadget.dylib
           file deps/FridaGadget.dylib
           file deps/FridaGadget.dylib | grep -q arm64
